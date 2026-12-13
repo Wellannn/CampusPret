@@ -1,3 +1,4 @@
+[![GitHub Actions](https://github.com/Wellannn/CampusPret/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Wellannn/CampusPret/actions/workflows/ci.yml)
 # CampusPrêt
 
 **Auteurs : Satya DEJONGE et Simon PRUVOST**
