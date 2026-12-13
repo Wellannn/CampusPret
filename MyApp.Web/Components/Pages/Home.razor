@@ -1,0 +1,44 @@
+@page "/"
+
+<PageTitle>CampusPrêt — le matériel du campus, simplement</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-10">
+    <MudPaper Elevation="0" Class="hero-panel pa-8 pa-md-12">
+        <MudText Typo="Typo.overline" Class="hero-eyebrow">LE CAMPUS À PORTÉE DE MAIN</MudText>
+        <MudText Typo="Typo.h2" GutterBottom="true" Class="hero-title">
+            Le bon matériel, au bon moment.
+        </MudText>
+        <MudText Typo="Typo.h6" Class="hero-description mb-6">
+            Réservez les équipements partagés de votre campus sans courir après
+            les disponibilités.
+        </MudText>
+        <MudButton Href="/catalogue" Variant="Variant.Filled" Color="Color.Primary"
+                   Size="Size.Large">
+            Explorer le catalogue
+        </MudButton>
+    </MudPaper>
+
+    <MudGrid Class="mt-6">
+        <MudItem xs="12" md="4">
+            <MudPaper Class="process-card pa-5" Outlined="true">
+                <div class="step-number" aria-hidden="true">01</div>
+                <MudText Typo="Typo.h6" Class="process-title">Trouvez</MudText>
+                <MudText>Parcourez les objets, leurs lieux de retrait et leur disponibilité.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="process-card pa-5" Outlined="true">
+                <div class="step-number" aria-hidden="true">02</div>
+                <MudText Typo="Typo.h6" Class="process-title">Demandez</MudText>
+                <MudText>Connectez-vous et choisissez une période de prêt.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="process-card pa-5" Outlined="true">
+                <div class="step-number" aria-hidden="true">03</div>
+                <MudText Typo="Typo.h6" Class="process-title">Empruntez</MudText>
+                <MudText>Suivez votre demande jusqu'à la validation et au retour.</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>

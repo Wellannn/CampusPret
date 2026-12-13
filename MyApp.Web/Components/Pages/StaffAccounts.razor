@@ -1,0 +1,411 @@
+@page "/staff/comptes"
+@using CampusPret.Contracts
+@using FluentValidation
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Polly
+@attribute [Authorize(Policy = "Staff")]
+@inject CampusPretClient Client
+@inject IValidator<CreateAccountRequest> CreateValidator
+@inject IValidator<UpdateAccountRequest> UpdateValidator
+@inject ILogger<StaffAccounts> Logger
+
+<PageTitle>Comptes — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Gérer les comptes</MudText>
+    @if (message is not null)
+    {
+        <MudAlert Severity="@(failed ? MudBlazor.Severity.Error : MudBlazor.Severity.Success)" Class="mb-4">
+            @message
+        </MudAlert>
+    }
+
+    <MudAlert Severity="MudBlazor.Severity.Warning" Class="mb-6">
+        Un changement de mot de passe est exigé à la première connexion. Le nom d’utilisateur
+        ne peut pas être modifié après création. Tu ne peux pas désactiver ou supprimer ton
+        propre compte, ni retirer le dernier administrateur actif.
+    </MudAlert>
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Créer un compte</MudText>
+        <form method="post" @formname="create-account" @onsubmit="CreateAsync">
+            <AntiforgeryToken />
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="new-username" class="form-label">Nom d’utilisateur</label>
+                    <input id="new-username" name="Username" class="form-control" maxlength="100"
+                           required value="@CreateFormModel.Username" />
+                </div>
+                <div class="col-md-6">
+                    <label for="new-email" class="form-label">Adresse e-mail</label>
+                    <input id="new-email" name="Email" type="email" class="form-control"
+                           maxlength="320" required value="@CreateFormModel.Email" />
+                </div>
+                <div class="col-md-6">
+                    <label for="new-first-name" class="form-label">Prénom</label>
+                    <input id="new-first-name" name="FirstName" class="form-control"
+                           maxlength="100" required value="@CreateFormModel.FirstName" />
+                </div>
+                <div class="col-md-6">
+                    <label for="new-last-name" class="form-label">Nom</label>
+                    <input id="new-last-name" name="LastName" class="form-control"
+                           maxlength="100" required value="@CreateFormModel.LastName" />
+                </div>
+                <div class="col-md-6">
+                    <label for="temporary-password" class="form-label">Mot de passe temporaire</label>
+                    <input id="temporary-password" name="TemporaryPassword" type="password"
+                           class="form-control" minlength="12" maxlength="128" required />
+                    <div class="form-text">Au moins 12 caractères. Il devra être changé à la première connexion.</div>
+                </div>
+                <div class="col-md-6 d-flex align-items-center">
+                    <input id="new-account-admin" name="IsAdmin" type="checkbox" value="true"
+                           class="form-check-input me-2" checked="@CreateFormModel.IsAdmin" />
+                    <label for="new-account-admin" class="form-check-label">Accorder le rôle admin</label>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary mt-4">
+                Créer le compte
+            </button>
+        </form>
+    </MudPaper>
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Modifier un compte</MudText>
+        @if (accounts.Count == 0)
+        {
+            <MudText>Aucun compte à modifier.</MudText>
+        }
+        else
+        {
+            <form method="post" @formname="select-account" @onsubmit="SelectAccountAsync">
+                <AntiforgeryToken />
+                <div class="row g-3 mb-4">
+                    <div class="col-12">
+                        <label for="account-to-update" class="form-label">Compte à modifier</label>
+                        <select id="account-to-update" name="Id" class="form-select"
+                                onchange="this.form.requestSubmit()">
+                            @foreach (var account in accounts)
+                            {
+                                <option value="@account.Id" selected="@(account.Id == UpdateFormModel.Id)">
+                                    @account.Username
+                                </option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </form>
+            <form method="post" @formname="update-account" @onsubmit="UpdateAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Id" value="@UpdateFormModel.Id" />
+                <MudText Class="mb-3">Nom d’utilisateur : @SelectedUsername</MudText>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="account-email" class="form-label">Adresse e-mail</label>
+                        <input id="account-email" name="Email" type="email" class="form-control"
+                               maxlength="320" required value="@UpdateFormModel.Email" />
+                    </div>
+                    <div class="col-md-6">
+                        <label for="account-first-name" class="form-label">Prénom</label>
+                        <input id="account-first-name" name="FirstName" class="form-control"
+                               maxlength="100" required value="@UpdateFormModel.FirstName" />
+                    </div>
+                    <div class="col-md-6">
+                        <label for="account-last-name" class="form-label">Nom</label>
+                        <input id="account-last-name" name="LastName" class="form-control"
+                               maxlength="100" required value="@UpdateFormModel.LastName" />
+                    </div>
+                    <div class="col-md-6 d-flex align-items-center">
+                        <input id="account-enabled" name="Enabled" type="checkbox" value="true"
+                               class="form-check-input me-2" checked="@UpdateFormModel.Enabled" />
+                        <label for="account-enabled" class="form-check-label">Compte actif</label>
+                    </div>
+                    <div class="col-md-6 d-flex align-items-center">
+                        <input id="account-admin" name="IsAdmin" type="checkbox" value="true"
+                               class="form-check-input me-2" checked="@UpdateFormModel.IsAdmin" />
+                        <label for="account-admin" class="form-check-label">Rôle admin</label>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary mt-4">
+                    Enregistrer les modifications
+                </button>
+            </form>
+        }
+    </MudPaper>
+
+    <MudText Typo="Typo.h5" GutterBottom="true">Comptes enregistrés</MudText>
+    @if (accounts.Count == 0)
+    {
+        <MudAlert Severity="MudBlazor.Severity.Info">Aucun compte disponible.</MudAlert>
+    }
+    else
+    {
+        <MudTable T="AccountResponse" Items="accounts" Hover="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Compte</MudTh>
+                <MudTh>E-mail</MudTh>
+                <MudTh>Rôles</MudTh>
+                <MudTh>État</MudTh>
+                <MudTh>Action</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="account">
+                <MudTd DataLabel="Compte">@account.FirstName @account.LastName (@account.Username)</MudTd>
+                <MudTd DataLabel="E-mail">@account.Email</MudTd>
+                <MudTd DataLabel="Rôles">@(account.IsAdmin ? "Étudiant, admin" : "Étudiant")</MudTd>
+                <MudTd DataLabel="État">@(account.Enabled ? "Actif" : "Désactivé")</MudTd>
+                <MudTd DataLabel="Action">
+                    <form method="post" @formname="@($"delete-account-{account.Id}")"
+                          @onsubmit="() => DeleteAsync(account.Id)">
+                        <AntiforgeryToken />
+                        <button class="btn btn-outline-danger btn-sm" type="submit">Supprimer</button>
+                    </form>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private AccountCreateForm CreateFormModel { get; set; } = new();
+    private AccountUpdateForm UpdateFormModel { get; set; } = new();
+    private string SelectedUsername =>
+        accounts.FirstOrDefault(account => account.Id == UpdateFormModel.Id)?.Username ?? "";
+
+    private List<AccountResponse> accounts = [];
+    private string? message;
+    private bool failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await RefreshAccountsAsync();
+            var form = HttpContext.Request.HasFormContentType
+                ? await HttpContext.Request.ReadFormAsync()
+                : null;
+            var formName = form?["__formname"].ToString() ?? "";
+            var updateSubmitted = formName == "update-account";
+            if (!updateSubmitted)
+            {
+                if (formName == "select-account")
+                {
+                    UpdateFormModel.Id = form?["Id"].ToString() ?? "";
+                    SyncUpdateForm();
+                }
+                else
+                {
+                    if (
+                        accounts.Count > 0
+                        && !accounts.Any(account => account.Id == UpdateFormModel.Id)
+                    )
+                        UpdateFormModel.Id = accounts[0].Id;
+                    SyncUpdateForm();
+                }
+            }
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or ExecutionRejectedException)
+        {
+            Logger.LogError(exception, "Chargement des comptes impossible.");
+            message = "La gestion des comptes est indisponible. Vérifie la configuration Keycloak.";
+            failed = true;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        CreateFormModel.Username = values["Username"].ToString();
+        CreateFormModel.FirstName = values["FirstName"].ToString();
+        CreateFormModel.LastName = values["LastName"].ToString();
+        CreateFormModel.Email = values["Email"].ToString();
+        CreateFormModel.TemporaryPassword = values["TemporaryPassword"].ToString();
+        CreateFormModel.IsAdmin = IsChecked(values, "IsAdmin");
+        var request = new CreateAccountRequest
+        {
+            Username = CreateFormModel.Username,
+            FirstName = CreateFormModel.FirstName,
+            LastName = CreateFormModel.LastName,
+            Email = CreateFormModel.Email,
+            TemporaryPassword = CreateFormModel.TemporaryPassword,
+            IsAdmin = CreateFormModel.IsAdmin,
+        };
+        var validation = await CreateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            CreateFormModel.TemporaryPassword = "";
+            ShowValidationErrors(validation.Errors.Select(error => error.ErrorMessage));
+            return;
+        }
+
+        try
+        {
+            await Client.CreateAccountAsync(request, CancellationToken.None);
+            CreateFormModel = new AccountCreateForm();
+            await RefreshAccountsAsync();
+            if (
+                accounts.Count > 0
+                && !accounts.Any(account => account.Id == UpdateFormModel.Id)
+            )
+                UpdateFormModel.Id = accounts[0].Id;
+            SyncUpdateForm();
+            message = "Le compte a été créé. Communique le mot de passe temporaire à son propriétaire.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            CreateFormModel.TemporaryPassword = "";
+            Logger.LogError(exception, "Création du compte impossible.");
+            message = exception.StatusCode == System.Net.HttpStatusCode.Conflict
+                ? "Ce nom d’utilisateur ou cette adresse e-mail est déjà utilisé."
+                : "Le compte n'a pas pu être créé. Vérifie la configuration Keycloak.";
+            failed = true;
+        }
+    }
+
+    private async Task SelectAccountAsync()
+    {
+        var values = await HttpContext.Request.ReadFormAsync();
+        UpdateFormModel.Id = values["Id"].ToString();
+        SyncUpdateForm();
+        message = "Compte sélectionné pour modification.";
+        failed = false;
+    }
+
+    private async Task UpdateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        UpdateFormModel.Id = values["Id"].ToString();
+        UpdateFormModel.FirstName = values["FirstName"].ToString();
+        UpdateFormModel.LastName = values["LastName"].ToString();
+        UpdateFormModel.Email = values["Email"].ToString();
+        UpdateFormModel.Enabled = IsChecked(values, "Enabled");
+        UpdateFormModel.IsAdmin = IsChecked(values, "IsAdmin");
+        var request = new UpdateAccountRequest
+        {
+            FirstName = UpdateFormModel.FirstName,
+            LastName = UpdateFormModel.LastName,
+            Email = UpdateFormModel.Email,
+            Enabled = UpdateFormModel.Enabled,
+            IsAdmin = UpdateFormModel.IsAdmin,
+        };
+        var validation = await UpdateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            ShowValidationErrors(validation.Errors.Select(error => error.ErrorMessage));
+            return;
+        }
+
+        try
+        {
+            await Client.UpdateAccountAsync(UpdateFormModel.Id, request, CancellationToken.None);
+            await RefreshAccountsAsync();
+            SyncUpdateForm();
+            message = "Le compte a été mis à jour.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(
+                exception,
+                "Mise à jour du compte {AccountId} impossible.",
+                UpdateFormModel.Id
+            );
+            message = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Modification refusée : vérifie que tu ne retires pas tes propres droits ni ceux du dernier administrateur actif.",
+                System.Net.HttpStatusCode.NotFound => "Ce compte n'existe plus.",
+                _ => "Le compte n'a pas pu être mis à jour. Vérifie la configuration Keycloak.",
+            };
+            failed = true;
+        }
+    }
+
+    private async Task DeleteAsync(string id)
+    {
+        message = null;
+        try
+        {
+            await Client.DeleteAccountAsync(id, CancellationToken.None);
+            await RefreshAccountsAsync();
+            if (UpdateFormModel.Id == id)
+                UpdateFormModel.Id = accounts.FirstOrDefault()?.Id ?? "";
+            SyncUpdateForm();
+            message = "Le compte a été supprimé.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Suppression du compte {AccountId} impossible.", id);
+            message = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Suppression refusée : tu ne peux pas supprimer ton propre compte ni le dernier administrateur actif.",
+                System.Net.HttpStatusCode.NotFound => "Ce compte n'existe plus.",
+                _ => "Le compte n'a pas pu être supprimé. Vérifie la configuration Keycloak.",
+            };
+            failed = true;
+        }
+    }
+
+    private async Task RefreshAccountsAsync()
+    {
+        accounts = await Client.GetAccountsAsync(CancellationToken.None);
+    }
+
+    private void SyncUpdateForm()
+    {
+        var account = accounts.FirstOrDefault(item => item.Id == UpdateFormModel.Id);
+        if (account is null)
+        {
+            UpdateFormModel.FirstName = "";
+            UpdateFormModel.LastName = "";
+            UpdateFormModel.Email = "";
+            UpdateFormModel.Enabled = false;
+            UpdateFormModel.IsAdmin = false;
+            return;
+        }
+
+        UpdateFormModel.FirstName = account.FirstName;
+        UpdateFormModel.LastName = account.LastName;
+        UpdateFormModel.Email = account.Email;
+        UpdateFormModel.Enabled = account.Enabled;
+        UpdateFormModel.IsAdmin = account.IsAdmin;
+    }
+
+    private void ShowValidationErrors(IEnumerable<string> errors)
+    {
+        message = string.Join(" ", errors);
+        failed = true;
+    }
+
+    private static bool IsChecked(IFormCollection values, string fieldName) =>
+        values[fieldName].Any(value => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
+
+    private sealed class AccountCreateForm
+    {
+        public string Username { get; set; } = "";
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string TemporaryPassword { get; set; } = "";
+        public bool IsAdmin { get; set; }
+    }
+
+    private sealed class AccountUpdateForm
+    {
+        public string Id { get; set; } = "";
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string Email { get; set; } = "";
+        public bool Enabled { get; set; }
+        public bool IsAdmin { get; set; }
+    }
+
+}

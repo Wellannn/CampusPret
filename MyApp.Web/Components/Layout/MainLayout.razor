@@ -1,0 +1,20 @@
+﻿@inherits LayoutComponentBase
+
+<MudThemeProvider />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<div class="page">
+    <NavMenu />
+    <main class="page-content">@Body</main>
+    <footer class="site-footer">
+        <span>Satya DEJONGE · Simon PRUVOST</span>
+    </footer>
+</div>
+
+<div id="blazor-error-ui">
+    Une erreur inattendue s'est produite.
+    <a href="" class="reload">Recharger</a>
+    <a class="dismiss">Fermer</a>
+</div>

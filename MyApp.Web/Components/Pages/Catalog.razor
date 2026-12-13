@@ -1,0 +1,143 @@
+@page "/catalogue"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using CampusPret.Contracts
+@using Microsoft.AspNetCore.SignalR.Client
+@inject CampusPretClient Client
+@inject IConfiguration Configuration
+@inject ILogger<Catalog> Logger
+
+<PageTitle>Catalogue — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Catalogue du campus</MudText>
+    <MudText Class="mb-5">Choisissez un objet et vérifiez son lieu de retrait.</MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@error</MudAlert>
+    }
+
+    @if (updated)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            Le catalogue vient d'être actualisé en temps réel.
+        </MudAlert>
+    }
+
+    <label for="category-filter" class="form-label">Catégorie</label>
+    <select id="category-filter" class="form-select catalog-filter"
+            value="@selectedCategoryId" @onchange="FilterChangedAsync">
+        <option value="">Toutes les catégories</option>
+        @foreach (var category in categories)
+        {
+            <option value="@category.Id">@category.Name</option>
+        }
+    </select>
+
+    @if (equipment is null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (equipment.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Aucun objet ne correspond à ce filtre.</MudAlert>
+    }
+    else
+    {
+        <MudTable T="EquipmentResponse" Items="equipment" Hover="true" Dense="true"
+                  Elevation="0" Class="mt-4">
+            <HeaderContent>
+                <MudTh>Équipement</MudTh>
+                <MudTh>Catégorie</MudTh>
+                <MudTh>Retrait</MudTh>
+                <MudTh>Disponibilité</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <MudTd DataLabel="Équipement">
+                    <strong>@item.Name</strong><br />
+                    <span>@item.Description</span>
+                </MudTd>
+                <MudTd DataLabel="Catégorie">@item.Category</MudTd>
+                <MudTd DataLabel="Retrait">@item.Location</MudTd>
+                <MudTd DataLabel="Disponibilité">
+                    <MudChip T="string" Color="@(item.IsAvailable ? Color.Success : Color.Warning)"
+                             Size="Size.Small">
+                        @(item.IsAvailable ? "Disponible" : "Réservé")
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    <MudButton Href="@($"/equipment/{item.Id}")"
+                               Variant="Variant.Outlined" Color="Color.Primary">
+                        Détails
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private List<CategoryResponse> categories = [];
+    private List<EquipmentResponse>? equipment;
+    private int? selectedCategoryId;
+    private HubConnection? hub;
+    private string? error;
+    private bool updated;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            categories = await Client.GetCategoriesAsync(CancellationToken.None);
+            await ReloadCatalogAsync();
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Chargement du catalogue impossible.");
+            error = "Le catalogue est momentanément indisponible.";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        var apiUrl = Configuration["services:apiservice:https:0"]
+            ?? Configuration["services:apiservice:http:0"]
+            ?? Configuration["ApiHub:Url"]
+            ?? throw new InvalidOperationException("URL du service temps réel absente.");
+
+        hub = new HubConnectionBuilder()
+            .WithUrl($"{apiUrl.TrimEnd('/')}/hubs/inventory")
+            .WithAutomaticReconnect()
+            .Build();
+        hub.On("InventoryChanged", async () =>
+        {
+            await InvokeAsync(async () =>
+            {
+                updated = true;
+                await ReloadCatalogAsync();
+                StateHasChanged();
+            });
+        });
+        await hub.StartAsync();
+    }
+
+    private async Task FilterChangedAsync(ChangeEventArgs args)
+    {
+        selectedCategoryId = int.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        await ReloadCatalogAsync();
+    }
+
+    private async Task ReloadCatalogAsync() =>
+        equipment = await Client.GetCatalogAsync(selectedCategoryId, CancellationToken.None);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hub is not null)
+            await hub.DisposeAsync();
+    }
+}

@@ -1,0 +1,159 @@
+@baseUrl = https://localhost:7379
+@studentToken = REMPLACER_PAR_UN_JETON_KEYCLOAK_USER
+@staffToken = REMPLACER_PAR_UN_JETON_KEYCLOAK_ADMIN
+@equipmentId = 1
+@loanId = 1
+@locationId = 1
+@accountId = REMPLACER_PAR_ID_KEYCLOAK
+
+### Public catalog and reference data
+GET {{baseUrl}}/api/equipment
+Accept: application/json
+
+###
+GET {{baseUrl}}/api/equipment/9999
+Accept: application/json
+
+###
+GET {{baseUrl}}/api/categories
+Accept: application/json
+
+###
+GET {{baseUrl}}/api/locations
+Accept: application/json
+
+###
+GET {{baseUrl}}/api/locations/{{locationId}}
+Accept: application/json
+
+### Student endpoints
+POST {{baseUrl}}/api/loans
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "equipmentId": {{equipmentId}},
+  "startsAt": "2026-12-15T00:00:00Z",
+  "endsAt": "2026-12-18T00:00:00Z"
+}
+
+###
+GET {{baseUrl}}/api/me/loans
+Authorization: Bearer {{studentToken}}
+Accept: application/json
+
+### Staff endpoints
+GET {{baseUrl}}/api/staff/loans
+Authorization: Bearer {{staffToken}}
+Accept: application/json
+
+###
+PATCH {{baseUrl}}/api/staff/loans/{{loanId}}/status
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "status": "Approved"
+}
+
+###
+GET {{baseUrl}}/api/staff/accounts
+Authorization: Bearer {{staffToken}}
+Accept: application/json
+
+###
+GET {{baseUrl}}/api/staff/accounts/{{accountId}}
+Authorization: Bearer {{staffToken}}
+Accept: application/json
+
+###
+POST {{baseUrl}}/api/staff/accounts
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "username": "nouvel-etudiant",
+  "firstName": "Nouveau",
+  "lastName": "Etudiant",
+  "email": "nouvel-etudiant@example.test",
+  "temporaryPassword": "CHANGER_CE_MOT_DE_PASSE_123!",
+  "isAdmin": false
+}
+
+###
+PUT {{baseUrl}}/api/staff/accounts/{{accountId}}
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "firstName": "Nouveau",
+  "lastName": "Etudiant",
+  "email": "nouvel-etudiant@example.test",
+  "enabled": true,
+  "isAdmin": false
+}
+
+###
+DELETE {{baseUrl}}/api/staff/accounts/{{accountId}}
+Authorization: Bearer {{staffToken}}
+
+###
+POST {{baseUrl}}/api/staff/equipment
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "name": "Kit Arduino",
+  "description": "Carte, câbles et capteurs pour les ateliers.",
+  "categoryId": 3,
+  "locationId": 2
+}
+
+###
+PUT {{baseUrl}}/api/staff/equipment/{{equipmentId}}
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "name": "Adaptateur USB-C multiport",
+  "description": "Adaptateur HDMI, USB-A et lecteur de cartes.",
+  "categoryId": 1,
+  "locationId": 1
+}
+
+###
+DELETE {{baseUrl}}/api/staff/equipment/{{equipmentId}}
+Authorization: Bearer {{staffToken}}
+
+###
+POST {{baseUrl}}/api/staff/locations
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "name": "Bâtiment des sciences — accueil"
+}
+
+###
+PUT {{baseUrl}}/api/staff/locations/{{locationId}}
+Authorization: Bearer {{staffToken}}
+Content-Type: application/json
+
+{
+  "name": "Bibliothèque — comptoir principal"
+}
+
+###
+DELETE {{baseUrl}}/api/staff/locations/{{locationId}}
+Authorization: Bearer {{staffToken}}
+
+### Validation error example
+POST {{baseUrl}}/api/loans
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "equipmentId": {{equipmentId}},
+  "startsAt": "2020-01-01T00:00:00Z",
+  "endsAt": "2020-01-02T00:00:00Z"
+}

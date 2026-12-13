@@ -1,0 +1,139 @@
+@page "/demander/{EquipmentId:int}"
+@using CampusPret.Contracts
+@using FluentValidation
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@attribute [Authorize(Policy = "Student")]
+@inject CampusPretClient Client
+@inject IValidator<CreateLoanRequest> Validator
+@inject NavigationManager Navigation
+@inject ILogger<RequestLoan> Logger
+
+<PageTitle>Demander un prêt — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Demander un prêt</MudText>
+    @if (equipment is not null)
+    {
+        <MudPaper Class="pa-4 mb-5" Outlined="true">
+            <MudText Typo="Typo.h6">@equipment.Name</MudText>
+            <MudText>@equipment.Location</MudText>
+        </MudPaper>
+    }
+    @if (message is not null)
+    {
+        <MudAlert Severity="MudBlazor.Severity.Error" Class="mb-4">@message</MudAlert>
+    }
+
+    <EditForm EditContext="editContext" OnSubmit="SubmitAsync" FormName="request-loan">
+        <ValidationSummary />
+        <div class="mb-3">
+            <label for="starts-at" class="form-label">Début du prêt</label>
+            <InputDate id="starts-at" class="form-control" @bind-Value="Model.StartsAt" />
+            <ValidationMessage For="() => Model.StartsAt" />
+        </div>
+        <div class="mb-3">
+            <label for="ends-at" class="form-label">Fin du prêt</label>
+            <InputDate id="ends-at" class="form-control" @bind-Value="Model.EndsAt" />
+            <ValidationMessage For="() => Model.EndsAt" />
+        </div>
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">
+            Envoyer la demande
+        </MudButton>
+    </EditForm>
+</MudContainer>
+
+@code {
+    [Parameter]
+    public int EquipmentId { get; set; }
+
+    [SupplyParameterFromForm(FormName = "request-loan")]
+    private LoanForm? FormModel { get; set; }
+
+    private LoanForm Model => FormModel ??= new();
+
+    private EditContext editContext = default!;
+    private ValidationMessageStore messages = default!;
+    private EquipmentResponse? equipment;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Model.EquipmentId = EquipmentId;
+        editContext = new EditContext(Model);
+        messages = new ValidationMessageStore(editContext);
+        try
+        {
+            equipment = await Client.GetEquipmentAsync(EquipmentId, CancellationToken.None);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Chargement de l'équipement impossible.");
+            message = "L'équipement est momentanément indisponible.";
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        message = null;
+        messages.Clear();
+        var request = new CreateLoanRequest
+        {
+            EquipmentId = Model.EquipmentId,
+            StartsAt = Model.StartsAt,
+            EndsAt = Model.EndsAt
+        };
+        var validation = await Validator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+                messages.Add(editContext.Field(failure.PropertyName), failure.ErrorMessage);
+
+            editContext.NotifyValidationStateChanged();
+            return;
+        }
+
+        try
+        {
+            var result = await Client.CreateLoanAsync(request, CancellationToken.None);
+            if (result.Error is not null)
+            {
+                message = result.Error;
+                return;
+            }
+
+            if (result.ValidationErrors is not null)
+            {
+                foreach (var (field, errors) in result.ValidationErrors)
+                {
+                    var target = field is nameof(CreateLoanRequest.StartsAt)
+                        or nameof(CreateLoanRequest.EndsAt)
+                        or nameof(CreateLoanRequest.EquipmentId)
+                        ? field
+                        : "";
+                    foreach (var error in errors)
+                        messages.Add(editContext.Field(target), error);
+                }
+
+                editContext.NotifyValidationStateChanged();
+                return;
+            }
+
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Envoi de la demande de prêt impossible.");
+            message = "La demande n'a pas pu être envoyée. Réessayez plus tard.";
+            return;
+        }
+
+        Navigation.NavigateTo("/mes-prets", forceLoad: true);
+    }
+
+    private sealed class LoanForm
+    {
+        public int EquipmentId { get; set; }
+        public DateTimeOffset StartsAt { get; set; } = DateTimeOffset.UtcNow.Date.AddDays(1);
+        public DateTimeOffset EndsAt { get; set; } = DateTimeOffset.UtcNow.Date.AddDays(2);
+    }
+}

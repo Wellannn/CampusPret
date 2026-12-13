@@ -1,0 +1,289 @@
+@page "/staff/lieux"
+@using CampusPret.Contracts
+@using FluentValidation
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Polly
+@attribute [Authorize(Policy = "Staff")]
+@inject CampusPretClient Client
+@inject IValidator<CreateLocationRequest> CreateValidator
+@inject IValidator<UpdateLocationRequest> UpdateValidator
+@inject ILogger<StaffLocations> Logger
+
+<PageTitle>Lieux — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Gérer les lieux de retrait</MudText>
+    @if (message is not null)
+    {
+        <MudAlert Severity="@(failed ? MudBlazor.Severity.Error : MudBlazor.Severity.Success)" Class="mb-4">
+            @message
+        </MudAlert>
+    }
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Ajouter un lieu</MudText>
+        <form method="post" @formname="create-location" @onsubmit="CreateAsync">
+            <AntiforgeryToken />
+            <label for="location-name" class="form-label">Nom du lieu</label>
+            <input id="location-name" name="Name" class="form-control" maxlength="120"
+                   required value="@createForm.Name" />
+            <button type="submit" class="btn btn-primary mt-4">
+                Ajouter le lieu
+            </button>
+        </form>
+    </MudPaper>
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Renommer un lieu</MudText>
+        @if (locations.Count == 0)
+        {
+            <MudText>Aucun lieu à modifier.</MudText>
+        }
+        else
+        {
+            <form method="post" @formname="select-location" @onsubmit="SelectLocationAsync">
+                <AntiforgeryToken />
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label for="location-to-update" class="form-label">Lieu</label>
+                        <select id="location-to-update" name="Id" class="form-select"
+                                onchange="this.form.requestSubmit()">
+                            @foreach (var location in locations)
+                            {
+                                <option value="@location.Id" selected="@(selectedLocationId == location.Id)">
+                                    @location.Name
+                                </option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </form>
+            <form method="post" @formname="update-location" @onsubmit="UpdateAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Id" value="@updateForm.Id" />
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label for="updated-location-name" class="form-label">Nouveau nom</label>
+                        <input id="updated-location-name" name="Name" class="form-control"
+                               maxlength="120" required value="@updateForm.Name" />
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary mt-4">
+                    Enregistrer le nom
+                </button>
+            </form>
+        }
+    </MudPaper>
+
+    <MudText Typo="Typo.h5" GutterBottom="true">Lieux enregistrés</MudText>
+    @if (locations.Count == 0)
+    {
+        <MudAlert Severity="MudBlazor.Severity.Info">Aucun lieu enregistré.</MudAlert>
+    }
+    else
+    {
+        <MudTable T="LocationResponse" Items="locations" Hover="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Lieu de retrait</MudTh>
+                <MudTh>Action</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="location">
+                <MudTd DataLabel="Lieu de retrait">@location.Name</MudTd>
+                <MudTd DataLabel="Action">
+                    <form method="post" @formname="@($"delete-location-{location.Id}")"
+                          @onsubmit="() => DeleteAsync(location.Id)">
+                        <AntiforgeryToken />
+                        <button class="btn btn-outline-danger btn-sm" type="submit">Supprimer</button>
+                    </form>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private List<LocationResponse> locations = [];
+    private LocationForm createForm = new();
+    private UpdateLocationForm updateForm = new();
+    private int selectedLocationId;
+    private string? message;
+    private bool failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await RefreshLocationsAsync();
+            if (HttpContext.Request.Method != "POST")
+            {
+                updateForm.Id = locations.FirstOrDefault()?.Id ?? 0;
+                selectedLocationId = updateForm.Id;
+                SyncUpdateName();
+            }
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or ExecutionRejectedException)
+        {
+            Logger.LogError(exception, "Chargement des lieux impossible.");
+            message = "Les lieux sont momentanément indisponibles.";
+            failed = true;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        createForm.Name = values["Name"].ToString();
+        var request = new CreateLocationRequest { Name = createForm.Name };
+        var validation = await CreateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            ShowValidationErrors(validation.Errors.Select(error => error.ErrorMessage));
+            return;
+        }
+
+        try
+        {
+            await Client.CreateLocationAsync(request, CancellationToken.None);
+            await RefreshLocationsAsync();
+            createForm = new LocationForm();
+            if (locations.Count > 0 && !locations.Any(location => location.Id == updateForm.Id))
+                updateForm.Id = locations[0].Id;
+            selectedLocationId = updateForm.Id;
+            SyncUpdateName();
+            message = "Le lieu a été ajouté.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Création du lieu impossible.");
+            message = "Le lieu n'a pas pu être ajouté.";
+            failed = true;
+        }
+    }
+
+    private async Task SelectLocationAsync()
+    {
+        var values = await HttpContext.Request.ReadFormAsync();
+        if (!int.TryParse(values["Id"], out var id))
+        {
+            message = "Sélectionne un lieu valide.";
+            failed = true;
+            return;
+        }
+
+        selectedLocationId = id;
+        updateForm.Id = id;
+        SyncUpdateName();
+        message = "Lieu sélectionné pour modification.";
+        failed = false;
+    }
+
+    private async Task UpdateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        updateForm.Id = int.TryParse(values["Id"], out var id) ? id : 0;
+        updateForm.Name = values["Name"].ToString();
+        if (updateForm.Id <= 0 || !locations.Any(location => location.Id == updateForm.Id))
+        {
+            message = "Choisis d'abord un lieu à modifier.";
+            failed = true;
+            return;
+        }
+
+        selectedLocationId = updateForm.Id;
+        var request = new UpdateLocationRequest { Name = updateForm.Name };
+        var validation = await UpdateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            ShowValidationErrors(validation.Errors.Select(error => error.ErrorMessage));
+            return;
+        }
+
+        try
+        {
+            await Client.UpdateLocationAsync(updateForm.Id, request, CancellationToken.None);
+            await RefreshLocationsAsync();
+            SyncUpdateName();
+            message = "Le lieu a été renommé.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(
+                exception,
+                "Renommage du lieu {LocationId} impossible.",
+                updateForm.Id
+            );
+            message = exception.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? "Ce lieu n'existe plus."
+                : "Le lieu n'a pas pu être renommé.";
+            failed = true;
+        }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        message = null;
+        try
+        {
+            await Client.DeleteLocationAsync(id, CancellationToken.None);
+            await RefreshLocationsAsync();
+            if (updateForm.Id == id || !locations.Any(location => location.Id == updateForm.Id))
+                updateForm.Id = locations.FirstOrDefault()?.Id ?? 0;
+            selectedLocationId = updateForm.Id;
+            SyncUpdateName();
+
+            message = "Le lieu a été supprimé.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Suppression du lieu {LocationId} impossible.", id);
+            message = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Ce lieu est utilisé par un équipement. Réaffectez cet équipement avant de le supprimer.",
+                System.Net.HttpStatusCode.NotFound => "Ce lieu n'existe plus.",
+                _ => "Le lieu n'a pas pu être supprimé.",
+            };
+            failed = true;
+        }
+    }
+
+    private async Task RefreshLocationsAsync()
+    {
+        locations = await Client.GetLocationsAsync(CancellationToken.None);
+    }
+
+    private void SyncUpdateName()
+    {
+        updateForm.Name = locations
+            .FirstOrDefault(location => location.Id == updateForm.Id)
+            ?.Name ?? "";
+    }
+
+    private void ShowValidationErrors(IEnumerable<string> errors)
+    {
+        message = string.Join(" ", errors);
+        failed = true;
+    }
+
+    private sealed class LocationForm
+    {
+        public string Name { get; set; } = "";
+    }
+
+    private sealed class UpdateLocationForm
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+}

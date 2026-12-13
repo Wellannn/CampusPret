@@ -1,0 +1,390 @@
+@page "/staff/equipements"
+@using CampusPret.Contracts
+@using FluentValidation
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Polly
+@attribute [Authorize(Policy = "Staff")]
+@inject CampusPretClient Client
+@inject IValidator<CreateEquipmentRequest> Validator
+@inject IValidator<UpdateEquipmentRequest> UpdateValidator
+@inject ILogger<StaffEquipment> Logger
+
+<PageTitle>Équipements — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Gérer le catalogue</MudText>
+    @if (message is not null)
+    {
+        <MudAlert Severity="@(failed ? MudBlazor.Severity.Error : MudBlazor.Severity.Success)" Class="mb-4">
+            @message
+        </MudAlert>
+    }
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Ajouter un équipement</MudText>
+        <form method="post" @formname="create-equipment" @onsubmit="CreateAsync">
+            <AntiforgeryToken />
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="equipment-name" class="form-label">Nom</label>
+                    <input id="equipment-name" name="Name" class="form-control" maxlength="120"
+                           required value="@Model.Name" />
+                </div>
+                <div class="col-md-6">
+                    <label for="equipment-category" class="form-label">Catégorie</label>
+                    <select id="equipment-category" name="CategoryId" class="form-select" required>
+                        <option value="" disabled selected="@(Model.CategoryId == 0)">
+                            Choisir une catégorie
+                        </option>
+                        @foreach (var category in categories)
+                        {
+                            <option value="@category.Id" selected="@(Model.CategoryId == category.Id)">
+                                @category.Name
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label for="equipment-description" class="form-label">Description</label>
+                    <textarea id="equipment-description" name="Description" class="form-control"
+                              maxlength="1000" required>@Model.Description</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label for="equipment-location" class="form-label">Lieu de retrait</label>
+                    <select id="equipment-location" name="LocationId" class="form-select" required>
+                        <option value="" disabled selected="@(Model.LocationId == 0)">
+                            Choisir un lieu
+                        </option>
+                        @foreach (var location in locations)
+                        {
+                            <option value="@location.Id" selected="@(Model.LocationId == location.Id)">
+                                @location.Name
+                            </option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary mt-4">
+                Ajouter au catalogue
+            </button>
+        </form>
+    </MudPaper>
+
+    <MudPaper Class="pa-5 mb-6" Outlined="true">
+        <MudText Typo="Typo.h5" GutterBottom="true">Modifier ou supprimer un équipement</MudText>
+        @if (equipment is null)
+        {
+            <MudText>Le catalogue est indisponible.</MudText>
+        }
+        else if (equipment.Count == 0)
+        {
+            <MudText>Aucun équipement à modifier.</MudText>
+        }
+        else
+        {
+            <form method="post" @formname="select-equipment" @onsubmit="SelectEquipmentAsync">
+                <AntiforgeryToken />
+                <label for="equipment-to-update" class="form-label">Équipement</label>
+                <select id="equipment-to-update" name="Id" class="form-select"
+                        onchange="this.form.requestSubmit()">
+                    @foreach (var item in equipment)
+                    {
+                        <option value="@item.Id" selected="@(selectedEquipmentId == item.Id)">
+                            @item.Name
+                        </option>
+                    }
+                </select>
+            </form>
+
+            <form method="post" @formname="update-equipment" @onsubmit="UpdateAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Id" value="@updateForm.Id" />
+                <div class="row g-3 mt-1">
+                    <div class="col-md-6">
+                        <label for="updated-equipment-name" class="form-label">Nom</label>
+                        <input id="updated-equipment-name" name="Name" class="form-control"
+                               maxlength="120" required value="@updateForm.Name" />
+                    </div>
+                    <div class="col-md-6">
+                        <label for="updated-equipment-category" class="form-label">Catégorie</label>
+                        <select id="updated-equipment-category" name="CategoryId"
+                                class="form-select" required>
+                            @foreach (var category in categories)
+                            {
+                                <option value="@category.Id"
+                                        selected="@(updateForm.CategoryId == category.Id)">
+                                    @category.Name
+                                </option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label for="updated-equipment-description" class="form-label">Description</label>
+                        <textarea id="updated-equipment-description" name="Description"
+                                  class="form-control" maxlength="1000"
+                                  required>@updateForm.Description</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="updated-equipment-location" class="form-label">Lieu de retrait</label>
+                        <select id="updated-equipment-location" name="LocationId"
+                                class="form-select" required>
+                            @foreach (var location in locations)
+                            {
+                                <option value="@location.Id"
+                                        selected="@(updateForm.LocationId == location.Id)">
+                                    @location.Name
+                                </option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary mt-4">
+                    Enregistrer les modifications
+                </button>
+            </form>
+            <form method="post"
+                  @formname="@($"delete-equipment-{selectedEquipmentId}")"
+                  @onsubmit="() => DeleteAsync(selectedEquipmentId)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-danger mt-3"
+                        onclick="return confirm('Supprimer cet équipement ?')">
+                    Supprimer cet équipement
+                </button>
+            </form>
+        }
+    </MudPaper>
+
+    <MudText Typo="Typo.h5" GutterBottom="true">Équipements enregistrés</MudText>
+    @if (equipment is null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudTable T="EquipmentResponse" Items="equipment" Hover="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Nom</MudTh>
+                <MudTh>Catégorie</MudTh>
+                <MudTh>Lieu</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <MudTd DataLabel="Nom">@item.Name</MudTd>
+                <MudTd DataLabel="Catégorie">@item.Category</MudTd>
+                <MudTd DataLabel="Lieu">@item.Location</MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private EquipmentForm Model { get; set; } = new();
+    private EquipmentUpdateForm updateForm = new();
+    private List<CategoryResponse> categories = [];
+    private List<LocationResponse> locations = [];
+    private List<EquipmentResponse>? equipment;
+    private int selectedEquipmentId;
+    private string? message;
+    private bool failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            categories = await Client.GetCategoriesAsync(CancellationToken.None);
+            locations = await Client.GetLocationsAsync(CancellationToken.None);
+            equipment = await Client.GetCatalogAsync(null, CancellationToken.None);
+            if (HttpContext.Request.Method != "POST")
+            {
+                selectedEquipmentId = equipment.FirstOrDefault()?.Id ?? 0;
+                SyncUpdateForm();
+            }
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or ExecutionRejectedException)
+        {
+            Logger.LogError(exception, "Chargement du catalogue administratif impossible.");
+            message = "Le catalogue est momentanément indisponible.";
+            failed = true;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        Model.Name = values["Name"].ToString();
+        Model.Description = values["Description"].ToString();
+        Model.CategoryId = int.TryParse(values["CategoryId"], out var categoryId)
+            ? categoryId
+            : 0;
+        Model.LocationId = int.TryParse(values["LocationId"], out var locationId)
+            ? locationId
+            : 0;
+        var request = new CreateEquipmentRequest
+        {
+            Name = Model.Name,
+            Description = Model.Description,
+            CategoryId = Model.CategoryId,
+            LocationId = Model.LocationId
+        };
+        var validation = await Validator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            message = string.Join(" ", validation.Errors.Select(error => error.ErrorMessage));
+            failed = true;
+            return;
+        }
+
+        try
+        {
+            await Client.CreateEquipmentAsync(request, CancellationToken.None);
+            equipment = await Client.GetCatalogAsync(null, CancellationToken.None);
+            Model = new EquipmentForm();
+            selectedEquipmentId = equipment.FirstOrDefault()?.Id ?? 0;
+            SyncUpdateForm();
+            message = "L'équipement a été ajouté.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Création de l'équipement impossible.");
+            message = "L'équipement n'a pas pu être ajouté.";
+            failed = true;
+        }
+    }
+
+    private async Task SelectEquipmentAsync()
+    {
+        var values = await HttpContext.Request.ReadFormAsync();
+        if (!int.TryParse(values["Id"], out selectedEquipmentId))
+        {
+            message = "Sélectionne un équipement valide.";
+            failed = true;
+            return;
+        }
+
+        SyncUpdateForm();
+        message = null;
+        failed = false;
+    }
+
+    private async Task UpdateAsync()
+    {
+        message = null;
+        var values = await HttpContext.Request.ReadFormAsync();
+        updateForm.Id = int.TryParse(values["Id"], out var id) ? id : 0;
+        updateForm.Name = values["Name"].ToString();
+        updateForm.Description = values["Description"].ToString();
+        updateForm.CategoryId = int.TryParse(values["CategoryId"], out var categoryId)
+            ? categoryId
+            : 0;
+        updateForm.LocationId = int.TryParse(values["LocationId"], out var locationId)
+            ? locationId
+            : 0;
+        if (updateForm.Id <= 0 || !equipment!.Any(item => item.Id == updateForm.Id))
+        {
+            message = "Sélectionne un équipement à modifier.";
+            failed = true;
+            return;
+        }
+
+        selectedEquipmentId = updateForm.Id;
+        var request = new UpdateEquipmentRequest
+        {
+            Name = updateForm.Name,
+            Description = updateForm.Description,
+            CategoryId = updateForm.CategoryId,
+            LocationId = updateForm.LocationId,
+        };
+        var validation = await UpdateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            message = string.Join(" ", validation.Errors.Select(error => error.ErrorMessage));
+            failed = true;
+            return;
+        }
+
+        try
+        {
+            await Client.UpdateEquipmentAsync(updateForm.Id, request, CancellationToken.None);
+            equipment = await Client.GetCatalogAsync(null, CancellationToken.None);
+            SyncUpdateForm();
+            message = "L'équipement a été modifié.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Modification de l'équipement {EquipmentId} impossible.", updateForm.Id);
+            message = exception.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? "Cet équipement n'existe plus."
+                : "L'équipement n'a pas pu être modifié.";
+            failed = true;
+        }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        message = null;
+        try
+        {
+            await Client.DeleteEquipmentAsync(id, CancellationToken.None);
+            equipment = await Client.GetCatalogAsync(null, CancellationToken.None);
+            selectedEquipmentId = equipment.FirstOrDefault()?.Id ?? 0;
+            SyncUpdateForm();
+            message = "L'équipement a été supprimé.";
+            failed = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Suppression de l'équipement {EquipmentId} impossible.", id);
+            message = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict =>
+                    "Cet équipement possède un historique de demandes ou de prêts et ne peut pas être supprimé.",
+                System.Net.HttpStatusCode.NotFound => "Cet équipement n'existe plus.",
+                _ => "L'équipement n'a pas pu être supprimé.",
+            };
+            failed = true;
+        }
+    }
+
+    private void SyncUpdateForm()
+    {
+        var item = equipment?.FirstOrDefault(item => item.Id == selectedEquipmentId);
+        if (item is null)
+        {
+            updateForm = new EquipmentUpdateForm();
+            return;
+        }
+
+        updateForm = new EquipmentUpdateForm
+        {
+            Id = item.Id,
+            Name = item.Name,
+            Description = item.Description,
+            CategoryId = item.CategoryId,
+            LocationId = item.LocationId,
+        };
+    }
+
+    private sealed class EquipmentForm
+    {
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public int CategoryId { get; set; }
+        public int LocationId { get; set; }
+    }
+
+    private sealed class EquipmentUpdateForm
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public int CategoryId { get; set; }
+        public int LocationId { get; set; }
+    }
+}

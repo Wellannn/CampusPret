@@ -1,0 +1,30 @@
+<header class="site-header">
+    <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span>CampusPrêt</span>
+    </a>
+    <nav aria-label="Navigation principale">
+        <NavLink href="/catalogue">Catalogue</NavLink>
+        <AuthorizeView Policy="Student">
+            <NavLink href="/mes-prets">Mes demandes</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="Staff">
+            <NavLink href="/staff" Match="NavLinkMatch.All">Demandes</NavLink>
+            <NavLink href="/staff/equipements">Équipements</NavLink>
+            <NavLink href="/staff/lieux">Lieux</NavLink>
+            <NavLink href="/staff/comptes">Comptes</NavLink>
+        </AuthorizeView>
+        <AuthorizeView>
+            <Authorized>
+                <span class="user-name">@context.User.Identity?.Name</span>
+                <form method="post" action="/logout" class="logout-form">
+                    <AntiforgeryToken />
+                    <button type="submit" class="logout-button">Déconnexion</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/login">Connexion</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>

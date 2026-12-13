@@ -1,0 +1,75 @@
+@page "/mes-prets"
+@using CampusPret.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Polly
+@attribute [Authorize(Policy = "Student")]
+@inject CampusPretClient Client
+@inject ILogger<MyLoans> Logger
+
+<PageTitle>Mes demandes — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Mes demandes</MudText>
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@error</MudAlert>
+    }
+    else if (loans is null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (loans.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            Vous n'avez pas encore de demande. <a href="/catalogue">Parcourir le catalogue</a>
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable T="LoanResponse" Items="loans" Hover="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Équipement</MudTh>
+                <MudTh>Période</MudTh>
+                <MudTh>Statut</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="loan">
+                <MudTd DataLabel="Équipement">@loan.EquipmentName</MudTd>
+                <MudTd DataLabel="Période">@loan.StartsAt.ToString("d") — @loan.EndsAt.ToString("d")</MudTd>
+                <MudTd DataLabel="Statut">@StatusLabel(loan.Status)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private List<LoanResponse>? loans;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            loans = await Client.GetMyLoansAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or ExecutionRejectedException)
+        {
+            Logger.LogError(exception, "Chargement des demandes personnelles impossible.");
+            error = exception is HttpRequestException
+                {
+                    StatusCode: System.Net.HttpStatusCode.Unauthorized
+                }
+                ? "Votre session a expiré. Reconnectez-vous."
+                : "Vos demandes sont momentanément indisponibles.";
+        }
+    }
+
+    private static string StatusLabel(LoanStatus status) => status switch
+    {
+        LoanStatus.Pending => "En attente",
+        LoanStatus.Approved => "Acceptée",
+        LoanStatus.Declined => "Refusée",
+        LoanStatus.Returned => "Rendue",
+        _ => status.ToString()
+    };
+}

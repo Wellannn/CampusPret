@@ -1,0 +1,126 @@
+@page "/staff"
+@using CampusPret.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Polly
+@attribute [Authorize(Policy = "Staff")]
+@inject CampusPretClient Client
+@inject ILogger<StaffLoans> Logger
+
+<PageTitle>Gestion des prêts — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-8">
+    <MudText Typo="Typo.h3" GutterBottom="true">Demandes de prêt</MudText>
+    @if (message is not null)
+    {
+        <MudAlert Severity="@(failed ? Severity.Error : Severity.Success)" Class="mb-4">
+            @message
+        </MudAlert>
+    }
+    @if (loans is null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (loans.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Aucune demande à traiter.</MudAlert>
+    }
+    else
+    {
+        <MudTable T="LoanResponse" Items="loans" Hover="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Étudiant</MudTh>
+                <MudTh>Équipement</MudTh>
+                <MudTh>Période</MudTh>
+                <MudTh>Statut</MudTh>
+                <MudTh>Action</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="loan">
+                <MudTd DataLabel="Étudiant">@loan.Borrower</MudTd>
+                <MudTd DataLabel="Équipement">@loan.EquipmentName</MudTd>
+                <MudTd DataLabel="Période">@loan.StartsAt.ToString("d") — @loan.EndsAt.ToString("d")</MudTd>
+                <MudTd DataLabel="Statut">@StatusLabel(loan.Status)</MudTd>
+                <MudTd>
+                    @if (loan.Status == LoanStatus.Pending)
+                    {
+                        <form method="post" @formname="@($"approve-{loan.Id}")"
+                              @onsubmit="() => ChangeStatusAsync(loan.Id, LoanStatus.Approved)">
+                            <AntiforgeryToken />
+                            <button class="btn btn-success btn-sm" type="submit">Accepter</button>
+                        </form>
+                        <form method="post" @formname="@($"decline-{loan.Id}")"
+                              @onsubmit="() => ChangeStatusAsync(loan.Id, LoanStatus.Declined)">
+                            <AntiforgeryToken />
+                            <button class="btn btn-outline-danger btn-sm" type="submit">Refuser</button>
+                        </form>
+                    }
+                    else if (loan.Status == LoanStatus.Approved)
+                    {
+                        <form method="post" @formname="@($"return-{loan.Id}")"
+                              @onsubmit="() => ChangeStatusAsync(loan.Id, LoanStatus.Returned)">
+                            <AntiforgeryToken />
+                            <button class="btn btn-primary btn-sm" type="submit">Confirmer le retour</button>
+                        </form>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private List<LoanResponse>? loans;
+    private string? message;
+    private bool failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            loans = await Client.GetAllLoansAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+            when (exception is HttpRequestException or ExecutionRejectedException)
+        {
+            Logger.LogError(exception, "Chargement des demandes du personnel impossible.");
+            message = "La file des demandes est momentanément indisponible.";
+            failed = true;
+        }
+    }
+
+    private async Task ChangeStatusAsync(int id, LoanStatus status)
+    {
+        try
+        {
+            await Client.UpdateLoanStatusAsync(id, status, CancellationToken.None);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Mise à jour de la demande {LoanId} impossible.", id);
+            message = exception.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict => "Cette transition de statut n'est pas autorisée.",
+                System.Net.HttpStatusCode.Unauthorized => "Session expirée : reconnectez-vous.",
+                System.Net.HttpStatusCode.Forbidden => "Votre compte ne peut pas traiter les demandes.",
+                _ => "La mise à jour a échoué."
+            };
+            failed = true;
+            return;
+        }
+
+        message = "Le statut a été mis à jour.";
+        failed = false;
+        HttpContext.Response.Redirect("/staff");
+    }
+
+    private static string StatusLabel(LoanStatus status) => status switch
+    {
+        LoanStatus.Pending => "En attente",
+        LoanStatus.Approved => "Acceptée",
+        LoanStatus.Declined => "Refusée",
+        LoanStatus.Returned => "Rendue",
+        _ => status.ToString()
+    };
+}

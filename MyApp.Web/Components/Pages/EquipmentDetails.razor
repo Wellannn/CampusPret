@@ -1,0 +1,68 @@
+@page "/equipment/{Id:int}"
+@using CampusPret.Contracts
+@inject CampusPretClient Client
+@inject ILogger<EquipmentDetails> Logger
+
+<PageTitle>Détail — CampusPrêt</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="py-8">
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@error</MudAlert>
+    }
+    else if (equipment is null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudText Typo="Typo.h3" GutterBottom="true">@equipment.Name</MudText>
+        <MudPaper Class="pa-6" Outlined="true">
+            <MudText Class="mb-4">@equipment.Description</MudText>
+            <MudText><strong>Catégorie :</strong> @equipment.Category</MudText>
+            <MudText><strong>Lieu de retrait :</strong> @equipment.Location</MudText>
+            <MudText Class="mt-2">
+                <strong>État :</strong> @(equipment.IsAvailable ? "Disponible aujourd'hui" : "Déjà réservé")
+            </MudText>
+            <AuthorizeView Policy="Student">
+                <Authorized>
+                    <MudButton Href="@($"/demander/{equipment.Id}")"
+                               Variant="Variant.Filled" Color="Color.Primary" Class="mt-5">
+                        Demander un prêt
+                    </MudButton>
+                </Authorized>
+                <NotAuthorized>
+                    <MudButton Href="/login" Variant="Variant.Filled" Color="Color.Primary" Class="mt-5">
+                        Se connecter pour réserver
+                    </MudButton>
+                </NotAuthorized>
+            </AuthorizeView>
+        </MudPaper>
+        <MudButton Href="/catalogue" Variant="Variant.Text" Class="mt-4">
+            Retour au catalogue
+        </MudButton>
+    }
+</MudContainer>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private EquipmentResponse? equipment;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            equipment = await Client.GetEquipmentAsync(Id, CancellationToken.None);
+            if (equipment is null)
+                error = "Cet équipement n'existe pas.";
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogError(exception, "Chargement de l'équipement {EquipmentId} impossible.", Id);
+            error = "Le détail de cet équipement est momentanément indisponible.";
+        }
+    }
+}
